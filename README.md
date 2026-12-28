@@ -12,6 +12,8 @@ Install [Podman](https://podman.io/docs/installation). Under **Releases**, downl
 | macOS | Double-click `Start-MDSP.command` |
 | Linux | Run `bash Start-MDSP.command` in a terminal |
 
+For the terminal fix, download the launcher from [v1.0.1](https://github.com/kilistof/mdsp-container/releases/tag/v1.0.1). Stop the old lab first. In JupyterLab open **Terminal** and run `python3 --version` and `quarto --version`. Both should work immediately.
+
 Your JupyterLab workspace is the `MDSP/work` directory in your home folder. Save your work, then press **Enter** in the launcher window to stop JupyterLab.
 
 ## Maintainers
@@ -25,12 +27,9 @@ podman build -t localhost/mdsp:test image
 
 After editing [pyproject.toml](image/pyproject.toml), run `uv lock --project image` with the uv version in the [Containerfile](image/Containerfile). Commit [uv.lock](image/uv.lock) with the change.
 
-To publish the current commit, use a new version tag such as `v1.0.0`.
+The image test opens a JupyterLab terminal and checks the course commands in the login shell. Direct container commands use a different startup path.
 
-```sh
-git tag v1.0.0
-git push origin v1.0.0
-```
+To publish a tested commit, push a new unused semantic version tag. Keep existing release tags unchanged.
 
 [GitHub Actions](.github/workflows/image.yml) tests AMD64 and ARM64, publishes the image to GHCR and attaches `MDSP-Launcher.zip` to the release. Only the ZIP’s copy of [image.txt](MDSP-Launcher/launcher/image.txt) gets the release digest.
 

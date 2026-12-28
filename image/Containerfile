@@ -34,8 +34,12 @@ COPY --chown=mdsp:mdsp pyproject.toml uv.lock ./
 RUN uv sync --locked --managed-python --no-build --no-cache
 
 ENV VIRTUAL_ENV=/home/mdsp/.venv
-ENV PATH="$VIRTUAL_ENV/bin:/opt/quarto/bin:$PATH" \
+ENV MDSP_BIN="$VIRTUAL_ENV/bin:/opt/quarto/bin"
+ENV PATH="$MDSP_BIN:$PATH" \
     QUARTO_PYTHON="$VIRTUAL_ENV/bin/python"
+# JupyterLab opens a login shell. Debian's /etc/profile resets PATH before
+# reading this user's profile, so put the same tools first in both contexts.
+RUN printf '\nexport PATH="%s:$PATH"\n' "$MDSP_BIN" >> "$HOME/.profile"
 WORKDIR /workspace
 EXPOSE 8888
 CMD ["jupyter", "lab", "--no-browser", "--ip=0.0.0.0", "--port=8888", "--ServerApp.port_retries=0"]
