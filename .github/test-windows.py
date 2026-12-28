@@ -108,9 +108,29 @@ def run(total, previous=None):
         print(re.sub(r"(?i)token=[^\s]+", "token=[redacted]", log.read_text(errors="replace"))[-1600:])
     assert proc.returncode == 0, "Launcher failed to stop"
     assert not podman("ps", "-aq", "--filter", "name=^mdsp$"), "Container remains"
-    with socket.socket() as sock:
-        sock.settimeout(5)
-        assert sock.connect_ex(("127.0.0.1", port)) != 0, "Port still open"
+    # The WSL forwarding process can outlive the removed container briefly.
+    # Check the original port until it refuses connections. A live Jupyter
+    # response after shutdown is a failure even if the port later closes.
+    started = time.monotonic()
+    attempts = 0
+    while True:
+        with socket.socket() as sock:
+            sock.settimeout(2)
+            status = sock.connect_ex(("127.0.0.1", port))
+            if status in (10061, 111):  # WSAECONNREFUSED / ECONNREFUSED
+                break
+            assert status == 0, f"Unexpected socket error {status}"
+            attempts += 1
+            try:
+                sock.sendall(b"GET /api HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
+                reply = sock.recv(128)
+            except ConnectionError:
+                reply = b""
+            assert not reply, "Received HTTP data on the former lab port after shutdown"
+        assert time.monotonic() - started < 15, "Port still open after 15 seconds"
+        time.sleep(0.25)
+    print(f"Port refused connections after {time.monotonic()-started:.2f}s "
+          f"with {attempts} transient connections")
     assert saved.read_bytes() == result, "Notebook changed during shutdown"
     print("Launcher exited cleanly, container removed, port closed and file preserved")
     return cid, iid, result
