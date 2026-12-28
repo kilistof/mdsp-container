@@ -1,0 +1,152 @@
+name: MDSP launcher acceptance
+run-name: MDSP launcher acceptance · ${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published release tag
+        required: true
+        default: v1.0.0
+        type: string
+
+permissions: {contents: read}
+
+jobs:
+  test:
+    name: ${{ matrix.check }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            check: Windows AMD64 · WSL 2 functional test
+          - runner: macos-15
+            check: macOS ARM64 · compatibility only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+
+      - name: Verify and extract the public release ZIP
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected vX.Y.Z'; exit 1; }
+          release="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$VERSION"
+          digest=$(curl -fsSL --retry 3 "$release" | jq -er '
+            select(.draft == false) | .assets[] | select(.name == "MDSP-Launcher.zip") | .digest' | tr -d '\r')
+          curl -fsSL --retry 3 -o launcher.zip \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$VERSION/MDSP-Launcher.zip"
+          [[ "$digest" == "sha256:$(openssl dgst -sha256 launcher.zip | awk '{print $NF}' | tr -d '\r')" ]]
+          echo "Verified $VERSION ZIP $digest"
+          mkdir "Student files"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            tar.exe -xf launcher.zip -C "Student files"
+          else
+            unzip -q launcher.zip -d "Student files"
+          fi
+          cd "Student files/MDSP-Launcher"
+          for file in Start-Windows.cmd Start-MDSP.command launcher/mdsp.ps1 launcher/image.txt; do
+            test -s "$file"
+          done
+          image=$(tr -d '\r' < launcher/image.txt)
+          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          [[ "$image" =~ ^ghcr\.io/$owner/mdsp@sha256:[0-9a-f]{64}$ ]]
+          echo "Release image: $image"
+
+      - name: Install Podman 6.2.1 for Windows without starting a machine
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $base = "https://github.com/podman-container-tools/podman/releases/download/v6.2.1"
+          curl.exe -fsSL --retry 3 -o podman.msi "$base/podman-installer-windows-amd64.msi"
+          if ((Get-FileHash podman.msi).Hash -ne 'f53a29fccb6ff1ae999c293c20f340bdc13f7dfb1e6359fe7e67e7d2da5fa23c') {
+            throw 'Wrong Podman installer checksum'
+          }
+          $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/i podman.msi /qn /norestart MSIINSTALLPERUSER=1'
+          if ($p.ExitCode -ne 0) { throw "MSI exit code $($p.ExitCode)" }
+          "$env:LOCALAPPDATA\Programs\Podman" >> $env:GITHUB_PATH
+          wsl.exe --version
+
+      - name: Run Start-Windows.cmd twice and verify JupyterLab, saved work and shutdown
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          podman --version
+          [void][scriptblock]::Create((Get-Content -Raw 'Student files/MDSP-Launcher/launcher/mdsp.ps1'))
+          python -u .github/test-windows.py
+
+      - name: Install Podman 6.2.1 and check the macOS launcher
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          base=https://github.com/podman-container-tools/podman/releases/download/v6.2.1
+          curl -fsSL --retry 3 -o podman.pkg "$base/podman-installer-macos-arm64.pkg"
+          echo 'bb8983a683ba4ef09c5fc468dc25ac9e68e50caa614a7620a95fbd37d7fb7408  podman.pkg' | shasum -a 256 -c -
+          sudo installer -pkg podman.pkg -target /
+          export PATH="/opt/podman/bin:$PATH"
+          podman --version
+          podman machine list --format '{{.Running}} {{.Default}} {{.Name}}'
+          podman machine init --help | grep -- --update-connection
+          cd "Student files/MDSP-Launcher"
+          test -x Start-MDSP.command
+          /bin/bash -n Start-MDSP.command
+
+      - name: Exercise macOS startup and shutdown with simulated VM and browser
+        if: runner.os == 'macOS'
+        shell: bash
+        working-directory: Student files/MDSP-Launcher
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/Student Home"
+          export PATH="$RUNNER_TEMP/mock:$PATH"
+          mkdir -p "$RUNNER_TEMP/mock" "$HOME"
+          cat > "$RUNNER_TEMP/mock/podman" <<'SH'
+          #!/bin/bash
+          set -eu
+          echo "$*" >> "$HOME/calls"
+          if [[ $1 == machine ]]; then
+            case "$2" in
+              list) if [[ -e "$HOME/existing" ]]; then echo 'false true existing*'; fi ;;
+              init|start) : ;;
+              *) exit 1 ;;
+            esac
+            exit 0
+          fi
+          [[ $1 == --connection && $2 == "$EXPECTED" ]]
+          case "$3" in
+            ps|stop) : ;;
+            run) echo test-id ;;
+            port) echo 127.0.0.1:18888 ;;
+            exec) cat >/dev/null; echo abc123 ;;
+            *) exit 1 ;;
+          esac
+          SH
+          cat > "$RUNNER_TEMP/mock/open" <<'SH'
+          #!/bin/bash
+          [[ $1 == 'http://127.0.0.1:18888/lab?token=abc123' ]] && touch "$HOME/opened"
+          SH
+          chmod +x "$RUNNER_TEMP/mock/"*
+          for EXPECTED in podman-machine-default existing; do
+            export EXPECTED
+            : > "$HOME/calls"
+            rm -f "$HOME/opened"
+            ./Start-MDSP.command <<< ''
+            test -d "$HOME/MDSP/work"
+            test -f "$HOME/opened"
+            if [[ $EXPECTED == existing ]]; then
+              grep -Fx 'machine start --update-connection=false existing' "$HOME/calls"
+            else
+              grep -Fx 'machine init --now --update-connection=false' "$HOME/calls"
+            fi
+            grep -F -- "-v $HOME/MDSP/work:/workspace -p 127.0.0.1::8888 $(cat launcher/image.txt)" "$HOME/calls"
+            grep -Fx -- "--connection $EXPECTED stop --ignore test-id" "$HOME/calls"
+            touch "$HOME/existing"
+          done
+          echo 'macOS compatibility passed. VM, container and browser were simulated. A physical Mac is still required.' >> "$GITHUB_STEP_SUMMARY"
