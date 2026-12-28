@@ -1,0 +1,41 @@
+# uv 0.14.0
+FROM ghcr.io/astral-sh/uv@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uvbin
+
+# Debian 13 slim
+FROM docker.io/library/debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS base
+
+FROM base AS quarto
+ARG QUARTO_VERSION=1.11.9
+RUN set -eu; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl; \
+    arch=$(dpkg --print-architecture); \
+    case "$arch" in \
+      amd64) sum=9d037baa3b38ffac7217edca1d2e53760b0fab4d5749220740a32056e03a1530 ;; \
+      arm64) sum=8a96da89026c8cba0fc2607f62d99836eae8c5b65465b5d476af16f54c10d191 ;; \
+      *) exit 1 ;; \
+    esac; \
+    url="https://github.com/quarto-dev/quarto-cli/releases/download/v$QUARTO_VERSION"; \
+    curl -fsSL --retry 3 "$url/quarto-$QUARTO_VERSION-linux-$arch.tar.gz" -o /tmp/quarto.tgz; \
+    echo "$sum  /tmp/quarto.tgz" | sha256sum -c -; \
+    mkdir -p /opt/quarto; \
+    tar -xzf /tmp/quarto.tgz -C /opt/quarto --strip-components=1
+
+FROM base
+COPY --from=uvbin /uv /usr/local/bin/uv
+COPY --from=quarto /opt/quarto /opt/quarto
+
+RUN useradd -m -u 1000 -U -s /bin/bash mdsp && \
+    install -d -o mdsp -g mdsp /workspace
+USER mdsp
+ENV HOME=/home/mdsp
+WORKDIR /home/mdsp
+COPY --chown=mdsp:mdsp pyproject.toml uv.lock ./
+RUN uv sync --locked --managed-python --no-build --no-cache
+
+ENV VIRTUAL_ENV=/home/mdsp/.venv
+ENV PATH="$VIRTUAL_ENV/bin:/opt/quarto/bin:$PATH" \
+    QUARTO_PYTHON="$VIRTUAL_ENV/bin/python"
+WORKDIR /workspace
+EXPOSE 8888
+CMD ["jupyter", "lab", "--no-browser", "--ip=0.0.0.0", "--port=8888", "--ServerApp.port_retries=0"]

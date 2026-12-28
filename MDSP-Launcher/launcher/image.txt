@@ -1,0 +1,1 @@
+ghcr.io/<github-owner>/mdsp@sha256:<64-hex-digits>
