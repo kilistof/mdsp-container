@@ -45,7 +45,7 @@ jobs:
           echo "Verified $VERSION ZIP $digest"
           mkdir "Student files"
           if [[ "$RUNNER_OS" == Windows ]]; then
-            tar.exe -xf launcher.zip -C "Student files"
+            powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath launcher.zip -DestinationPath 'Student files'"
           else
             unzip -q launcher.zip -d "Student files"
           fi
