@@ -115,7 +115,8 @@ def run(total, previous=None):
     attempts = 0
     while True:
         with socket.socket() as sock:
-            sock.settimeout(2)
+            # Windows can take more than two seconds to return WSAECONNREFUSED.
+            sock.settimeout(5)
             status = sock.connect_ex(("127.0.0.1", port))
             if status in (10061, 111):  # WSAECONNREFUSED / ECONNREFUSED
                 break
