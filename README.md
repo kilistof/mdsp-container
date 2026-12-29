@@ -12,9 +12,9 @@ Install [Podman](https://podman.io/docs/installation). Use WSL 2 on Windows. For
 | macOS | Double-click `Start-MDSP.command` |
 | Linux | Run `bash Start-MDSP.command` in a terminal |
 
-Save your work and stop the previous launcher before switching to [v1.0.2](https://github.com/kilistof/mdsp-container/releases/tag/v1.0.2). Extract the complete ZIP into a fresh folder. Keep your existing work folder. In JupyterLab open **Terminal** and run `python3 --version` and `quarto --version` to check the course tools.
+Save your work and stop the previous launcher before switching to [v1.0.3](https://github.com/kilistof/mdsp-container/releases/tag/v1.0.3). Extract the complete ZIP into a fresh folder. Keep your existing work folder. In JupyterLab open **Terminal** and run `python3 --version` and `quarto --version` to check the course tools.
 
-The Windows launcher mounts just the course folder inside its WSL 2 Podman machine for the session. Files appear as ordinary data files and directories remain accessible. This leaves the drive settings and Windows permissions intact. The Mac launcher checks for supported machine options before using them. A physical Apple silicon classroom test is still needed.
+The Windows launcher mounts just the course folder inside its WSL 2 Podman machine for the session. It reads the user and group from the connected Podman engine to keep repeated starts reliable. Files appear as ordinary data files and directories remain accessible. This leaves the drive settings and Windows permissions intact. The Mac launcher checks for supported machine options before using them. A physical Apple silicon classroom test is still needed.
 
 Your JupyterLab workspace is the `MDSP/work` directory in your home folder. Save your work, then press **Enter** in the launcher window to stop JupyterLab.
 

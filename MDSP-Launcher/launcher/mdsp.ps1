@@ -44,10 +44,19 @@ $stop = !$id
 try {
     if (!$id) {
         Write-Host 'Starting MDSP. The first download may take several minutes.'
-        $uid = (Invoke-Podman machine ssh $name id -u | Out-String).Trim()
-        $gid = (Invoke-Podman machine ssh $name id -g | Out-String).Trim()
+        # The connected engine reports the owner used by keep-id. SSH
+        # session output is not a reliable source of numeric IDs on Windows.
+        $engine = (Invoke-Podman info --format json | Out-String | ConvertFrom-Json).host
+        if ($engine.security.rootless -eq $true) {
+            $uid = [string]($engine.idMappings.uidmap | Where-Object { $_.container_id -eq 0 }).host_id
+            $gid = [string]($engine.idMappings.gidmap | Where-Object { $_.container_id -eq 0 }).host_id
+        } elseif ($engine.security.rootless -eq $false) {
+            $uid = $gid = '0'
+        } else {
+            throw 'Podman did not report its user namespace.'
+        }
         if ($uid -notmatch '^[0-9]+$' -or $gid -notmatch '^[0-9]+$') {
-            throw 'Cannot determine the Podman machine user.'
+            throw 'Podman did not report the workspace owner.'
         }
         $target = '/run/mdsp-' + [guid]::NewGuid().ToString('N')
         Invoke-Guest /usr/bin/mkdir -m 0700 $target

@@ -119,7 +119,12 @@ def run(total, previous=None):
                                "mdsp").split()
         assert ref == image
         permissions()
-        port, result = notebook(total, previous)
+        if total > 10:
+            port = int(podman("port", "mdsp", "8888/tcp").split(":")[-1])
+            assert saved.read_bytes() == previous
+            result = previous
+        else:
+            port, result = notebook(total, previous)
     finally:
         if proc.poll() is None:
             proc.communicate(b"\r\n", timeout=90)
@@ -166,6 +171,12 @@ if __name__ == "__main__":
     assert podman("image", "inspect", "--format", "{{.Id}}", image) == cached
     second, reused, _ = run(10, data)
     assert first != second and cached == reused, "Expected a new container with the cached image"
+    ids = {first, second}
+    for counter in range(11, 21):
+        current, engine_image, _ = run(counter, saved.read_bytes())
+        assert current not in ids and engine_image == cached
+        ids.add(current)
+    print("12 clean launches and shutdowns on one machine")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-        print("Windows Server 2025 passed both launches with WSL 2, JupyterLab, totals 6 and 10, "
+        print("Windows Server 2025 passed 12 launches with WSL 2, JupyterLab, totals 6 and 10, "
               "plots, persistence, image reuse and shutdown. Desktop interaction was not verified.", file=summary)

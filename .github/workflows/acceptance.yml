@@ -7,7 +7,7 @@ on:
       version:
         description: Published release tag
         required: true
-        default: v1.0.2
+        default: v1.0.3
         type: string
 
 permissions: {contents: read}
@@ -73,7 +73,7 @@ jobs:
           "$env:LOCALAPPDATA\Programs\Podman" >> $env:GITHUB_PATH
           wsl.exe --version
 
-      - name: Run Start-Windows.cmd twice and verify JupyterLab, saved work and shutdown
+      - name: Run 12 Windows sessions and verify JupyterLab, file modes, saved work and shutdown
         if: runner.os == 'Windows'
         shell: powershell
         run: |
