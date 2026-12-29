@@ -4,7 +4,7 @@ JupyterLab, Python and Quarto for **Managing Data Science Projects**.
 
 ## Students
 
-Install [Podman](https://podman.io/docs/installation). Under **Releases**, download `MDSP-Launcher.zip` for your course edition and extract the entire folder.
+Install [Podman](https://podman.io/docs/installation). Use WSL 2 on Windows. For Intel Macs use the [5.8.11 Intel installer](https://github.com/podman-container-tools/podman/releases/download/v5.8.11/podman-installer-macos-amd64.pkg). Under **Releases**, download `MDSP-Launcher.zip` for your course edition and extract the entire folder.
 
 | System | Start JupyterLab from the extracted folder |
 | --- | --- |
@@ -12,7 +12,9 @@ Install [Podman](https://podman.io/docs/installation). Under **Releases**, downl
 | macOS | Double-click `Start-MDSP.command` |
 | Linux | Run `bash Start-MDSP.command` in a terminal |
 
-For the terminal fix, download the launcher from [v1.0.1](https://github.com/kilistof/mdsp-container/releases/tag/v1.0.1). Stop the old lab first. In JupyterLab open **Terminal** and run `python3 --version` and `quarto --version`. Both should work immediately.
+Save your work and stop the previous launcher before switching to [v1.0.2](https://github.com/kilistof/mdsp-container/releases/tag/v1.0.2). Extract the complete ZIP into a fresh folder. Keep your existing work folder. In JupyterLab open **Terminal** and run `python3 --version` and `quarto --version` to check the course tools.
+
+The Windows launcher mounts just the course folder inside its WSL 2 Podman machine for the session. Files appear as ordinary data files and directories remain accessible. This leaves the drive settings and Windows permissions intact. The Mac launcher checks for supported machine options before using them. A physical Apple silicon classroom test is still needed.
 
 Your JupyterLab workspace is the `MDSP/work` directory in your home folder. Save your work, then press **Enter** in the launcher window to stop JupyterLab.
 

@@ -27,6 +27,16 @@ if (!$vm) {
 }
 $connection = @('--connection', $name)
 
+# WSL's default Windows drive mount presents regular files as executable.
+# Give this session its own view of just MDSP\work. No drive-wide remount,
+# metadata writes, chmod, changes to Windows ACLs or persistent WSL settings.
+function Invoke-Guest {
+    & wsl.exe --distribution $name --user root --exec @args
+    if ($LASTEXITCODE -ne 0) { throw "Cannot prepare the MDSP workspace in WSL 2 (exit $LASTEXITCODE)." }
+}
+
+$mount = $null
+$mounted = $false
 $label = "io.mdsp.image=$image"
 $id = Invoke-Podman ps -q --filter 'name=^mdsp$' --filter "label=$label"
 # A failed reconnect must leave the original session running.
@@ -34,8 +44,18 @@ $stop = !$id
 try {
     if (!$id) {
         Write-Host 'Starting MDSP. The first download may take several minutes.'
+        $uid = (Invoke-Podman machine ssh $name id -u | Out-String).Trim()
+        $gid = (Invoke-Podman machine ssh $name id -g | Out-String).Trim()
+        if ($uid -notmatch '^[0-9]+$' -or $gid -notmatch '^[0-9]+$') {
+            throw 'Cannot determine the Podman machine user.'
+        }
+        $target = '/run/mdsp-' + [guid]::NewGuid().ToString('N')
+        Invoke-Guest /usr/bin/mkdir -m 0700 $target
+        $mount = $target
+        Invoke-Guest /usr/bin/mount -t drvfs $work $mount -o "uid=$uid,gid=$gid,fmask=0133,dmask=0022"
+        $mounted = $true
         $id = Invoke-Podman run -d --rm --name mdsp --label $label --pull=missing `
-            --userns 'keep-id:uid=1000,gid=1000' -v "$($work):/workspace" `
+            --userns 'keep-id:uid=1000,gid=1000' -v "$($mount):/workspace" `
             -p 127.0.0.1::8888 $image
     }
 
@@ -60,5 +80,10 @@ try {
     $null = Read-Host 'Save your files, then press Enter to stop MDSP'
     $stop = $true
 } finally {
-    if ($stop -and $id) { Invoke-Podman stop --ignore $id | Out-Null }
+    try {
+        if ($stop -and $id) { Invoke-Podman stop --ignore $id | Out-Null }
+    } finally {
+        if ($mounted) { Invoke-Guest /usr/bin/umount $mount }
+        if ($mount) { Invoke-Guest /usr/bin/rmdir $mount }
+    }
 }

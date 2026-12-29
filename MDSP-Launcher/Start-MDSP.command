@@ -27,11 +27,23 @@ if [[ $os == Darwin ]]; then
     machines=$(podman machine list --format '{{.Running}} {{.Default}} {{.Name}}' | LC_ALL=C sort -r)
     read -r running _ name <<< "$machines"
     name=${name%\*}  # Podman marks its default machine with an asterisk.
+    # Podman 5 on Intel Macs does not know --update-connection.
+    # Detect each command's capabilities rather than guessing by architecture.
+    machine_action() {
+        local action=$1 help
+        shift
+        help=$(podman machine "$action" --help)
+        if [[ $help == *--update-connection* ]]; then
+            podman machine "$action" --update-connection=false "$@"
+        else
+            podman machine "$action" "$@"
+        fi
+    }
     if [[ -z $name ]]; then
         name=podman-machine-default
-        podman machine init --now --update-connection=false
+        machine_action init --now
     elif [[ $running != true ]]; then
-        podman machine start --update-connection=false "$name"
+        machine_action start "$name"
     fi
     pm=(podman --connection "$name")
 elif [[ -e /sys/fs/selinux/enforce ]]; then

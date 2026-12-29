@@ -31,6 +31,23 @@ def podman(*args):
     ).strip()
 
 
+def permissions():
+    # The host and Jupyter must see the same live files. Check files from
+    # both sides with the exact Ruff command used by the student exercises.
+    folder = saved.parent / "permission check"
+    folder.mkdir(exist_ok=True)
+    (folder / "host.py").write_bytes(b"print(42)\n")
+    base = "/workspace/permission check"
+    podman("exec", "mdsp", "python3", "-c",
+           "from pathlib import Path; Path('permission check/lab.py').write_text('print(43)\\n')")
+    assert (folder / "lab.py").read_bytes() == b"print(43)\n"
+    files = [base + "/host.py", base + "/lab.py"]
+    modes = podman("exec", "mdsp", "stat", "-c", "%a", *files).splitlines()
+    print("Windows host and lab file modes", modes)
+    assert len(modes) == 2 and all(int(s, 8) & 0o111 == 0 for s in modes)
+    print(podman("exec", "mdsp", "python3", "-m", "ruff", "check", "--isolated", *files))
+
+
 def notebook(total, previous):
     address = podman("port", "mdsp", "8888/tcp")
     assert re.fullmatch(r"127\.0\.0\.1:\d+", address), "Expected a local port"
@@ -101,6 +118,7 @@ def run(total, previous=None):
                                '{{.Id}} {{.Image}} {{index .Config.Labels "io.mdsp.image"}}',
                                "mdsp").split()
         assert ref == image
+        permissions()
         port, result = notebook(total, previous)
     finally:
         if proc.poll() is None:
@@ -133,6 +151,9 @@ def run(total, previous=None):
     print(f"Port refused connections after {time.monotonic()-started:.2f}s "
           f"with {attempts} transient connections")
     assert saved.read_bytes() == result, "Notebook changed during shutdown"
+    remaining = subprocess.check_output(["wsl.exe", "-d", machine, "-u", "root", "-e",
+                                         "find", "/run", "-maxdepth", "1", "-name", "mdsp-*"])
+    assert not remaining.strip(), "Left a session mount behind"
     print("Launcher exited cleanly, container removed, port closed and file preserved")
     return cid, iid, result
 

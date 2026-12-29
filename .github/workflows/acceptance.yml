@@ -7,7 +7,7 @@ on:
       version:
         description: Published release tag
         required: true
-        default: v1.0.1
+        default: v1.0.2
         type: string
 
 permissions: {contents: read}
@@ -113,6 +113,10 @@ jobs:
           set -eu
           echo "$*" >> "$HOME/calls"
           if [[ $1 == machine ]]; then
+            if [[ ${3-} == --help ]]; then
+              if [[ $CLI == new ]]; then echo '--update-connection'; fi
+              exit 0
+            fi
             case "$2" in
               list) if [[ -e "$HOME/existing" ]]; then echo 'false true existing*'; fi ;;
               init|start) : ;;
@@ -134,20 +138,26 @@ jobs:
           [[ $1 == 'http://127.0.0.1:18888/lab?token=abc123' ]] && touch "$HOME/opened"
           SH
           chmod +x "$RUNNER_TEMP/mock/"*
-          for EXPECTED in podman-machine-default existing; do
-            export EXPECTED
-            : > "$HOME/calls"
-            rm -f "$HOME/opened"
-            ./Start-MDSP.command <<< ''
-            test -d "$HOME/MDSP/work"
-            test -f "$HOME/opened"
-            if [[ $EXPECTED == existing ]]; then
-              grep -Fx 'machine start --update-connection=false existing' "$HOME/calls"
-            else
-              grep -Fx 'machine init --now --update-connection=false' "$HOME/calls"
-            fi
-            grep -F -- "-v $HOME/MDSP/work:/workspace -p 127.0.0.1::8888 $(cat launcher/image.txt)" "$HOME/calls"
-            grep -Fx -- "--connection $EXPECTED stop --ignore test-id" "$HOME/calls"
-            touch "$HOME/existing"
+          for CLI in old new; do
+            export CLI
+            rm -f "$HOME/existing"
+            for EXPECTED in podman-machine-default existing; do
+              export EXPECTED
+              : > "$HOME/calls"
+              rm -f "$HOME/opened"
+              ./Start-MDSP.command <<< ''
+              test -d "$HOME/MDSP/work"
+              test -f "$HOME/opened"
+              flag=''
+              if [[ $CLI == new ]]; then flag=' --update-connection=false'; fi
+              if [[ $EXPECTED == existing ]]; then
+                grep -Fx "machine start$flag existing" "$HOME/calls"
+              else
+                grep -Fx "machine init$flag --now" "$HOME/calls"
+              fi
+              grep -F -- "-v $HOME/MDSP/work:/workspace -p 127.0.0.1::8888 $(cat launcher/image.txt)" "$HOME/calls"
+              grep -Fx -- "--connection $EXPECTED stop --ignore test-id" "$HOME/calls"
+              touch "$HOME/existing"
+            done
           done
           echo 'macOS compatibility passed. VM, container and browser were simulated. A physical Mac is still required.' >> "$GITHUB_STEP_SUMMARY"
